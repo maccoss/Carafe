@@ -176,6 +176,69 @@ public class EntrapmentFastaGearTest {
     }
 
     @Test
+    public void swapDecoy_matchesOspreySwap() {
+        // The 2nd and penultimate residues are exchanged; the termini stay (DecoyGenerator.SwapSequence).
+        Assert.assertEquals(EntrapmentFastaGear.generateSwapDecoy("ACDEFGHK", new HashSet<>()),
+                "AHDEFGCK");
+        // Ungated, the first swap is taken even where too many ions stay in place.
+        Set<String> none = new HashSet<>();
+        Assert.assertEquals(EntrapmentFastaGear.generateSwapDecoy("PEPTIDEK", none,
+                EntrapmentFastaGear.ilNormalizedSet(none), false), "PEETIDPK");
+        // Gated, every PEPTIDEK swap keeps too many ions, so it falls back to the reversal.
+        Assert.assertEquals(EntrapmentFastaGear.generateSwapDecoy("PEPTIDEK", none), "EDITPEPK");
+        // I and L are isobaric: exchanging them changes nothing.
+        Assert.assertNull(EntrapmentFastaGear.swapResidues("AIDEFGLK", 1, 6));
+        // A swap that collides (I/L-normalised) with a target moves on to the next pair.
+        Set<String> taken = new HashSet<>();
+        taken.add("AIDEFGHCK");
+        Assert.assertEquals(EntrapmentFastaGear.generateSwapDecoy("ACDEFGHIK", taken), "ACIEFGHDK");
+        // A peptide with no distinct decoy yields none.
+        Assert.assertNull(EntrapmentFastaGear.generateSwapDecoy("AAAAAK", none));
+
+        Assert.assertTrue(EntrapmentFastaGear.isSwapOf("ACDEFGHK", "AHDEFGCK"));
+        Assert.assertTrue(EntrapmentFastaGear.isSwapOf("ACDEFGHIK", "ACIEFGHDK"));
+        Assert.assertFalse(EntrapmentFastaGear.isSwapOf("ACDEFGHK", "HGFEDCAK"));
+    }
+
+    @Test
+    public void swapDecoysAreTheDefaultAndReverseDecoysRemainAvailable() throws IOException {
+        Path in = writeFasta();
+        Path swapFasta = Files.createTempFile("entrap_swap", ".fasta");
+        EntrapmentFastaGear.Config swapCfg = baseConfig(in, swapFasta, null);
+        Assert.assertTrue(swapCfg.swapDecoys, "swap decoys are the default");
+        EntrapmentFastaGear.run(swapCfg);
+        Path revFasta = Files.createTempFile("entrap_rev", ".fasta");
+        EntrapmentFastaGear.Config revCfg = baseConfig(in, revFasta, null);
+        revCfg.swapDecoys = false;
+        EntrapmentFastaGear.run(revCfg);
+
+        int swapped = countDecoys(swapFasta, true);
+        Assert.assertTrue(swapped > 0, "some decoys are swaps");
+        Assert.assertEquals(countDecoys(revFasta, true), 0, "-reverse_decoys makes no swaps");
+        Assert.assertTrue(countDecoys(revFasta, false) > 0, "-reverse_decoys reverses");
+    }
+
+    /** Decoys that are a swap (or, with {@code swap} false, the reversal) of some target. */
+    private int countDecoys(Path fasta, boolean swap) throws IOException {
+        List<String> targets = new ArrayList<>();
+        List<String> decoys = new ArrayList<>();
+        for (String[] e : readFastaEntries(fasta)) {
+            (e[0].startsWith(EntrapmentFastaGear.DEFAULT_DECOY_PREFIX) ? decoys : targets).add(e[1]);
+        }
+        int count = 0;
+        for (String decoy : decoys) {
+            for (String target : targets) {
+                if (swap ? EntrapmentFastaGear.isSwapOf(target, decoy)
+                        : EntrapmentFastaGear.reversePreservingCterm(target).equals(decoy)) {
+                    count++;
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
+    @Test
     public void entrapmentOn_emitsFullQuartet() throws IOException {
         Path in = writeFasta();
         Path outFasta = Files.createTempFile("entrap_out", ".fasta");

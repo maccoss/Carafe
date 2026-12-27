@@ -33,8 +33,9 @@ import java.util.Set;
  * tryptic peptide it can optionally also emit an entrapment ({@code p_target}) peptide, a
  * {@code decoy}, and a {@code p_decoy}. The entrapment ({@code p_target}) sequence is a
  * deterministic shuffle of the target (C-terminus preserved). The decoys ({@code decoy} /
- * {@code p_decoy}) are generated the same way Osprey's {@code DecoyGenerator} does: reverse the
- * peptide (C-terminus preserved), and cycle the internal residues to avoid colliding with a real
+ * {@code p_decoy}) are generated the same way Osprey's {@code DecoyGenerator} does: exchange the
+ * 2nd and penultimate residues (then pairs further in), else reverse the peptide (C-terminus
+ * preserved), and cycle the internal residues to avoid colliding with a real
  * target. A quartet is dropped when its entrapment shuffle collides with a real target or when a
  * requested reverse decoy cannot be made unique (FDRBench collision-drop policy).</p>
  *
@@ -144,6 +145,18 @@ public class EntrapmentFastaGear {
          * gate exists to remove and should not be searched.</p>
          */
         public boolean similarityGate = true;
+        /**
+         * Make decoys by exchanging two residues ({@link #generateSwapDecoy}), as Osprey does by
+         * default. False (CLI: {@code -reverse_decoys}) reverses them instead
+         * ({@link #generateReverseDecoy}), reproducing libraries built before the change.
+         *
+         * <p>A swap keeps the target's composition, so its precursor m/z, and changes the ions
+         * from the 2nd residue to the penultimate one. On SEA-AD (82 files, Osprey), Carafe-predicted
+         * swapped decoys measured the same entrapment FDP as predicted reversed ones (0.86% vs
+         * 0.85% at q 1%) with 0.4% more detections; generated from copied target spectra, swapped
+         * decoys measured 1.36% where reversed ones measured 2.34%.</p>
+         */
+        public boolean swapDecoys = true;
         /**
          * Refuse to write a manifest that fails {@link EntrapmentPairingValidator#validateQuartets}.
          *
@@ -509,7 +522,80 @@ public class EntrapmentFastaGear {
     }
 
     /**
-     * Generate a decoy the way Osprey does: reverse the peptide (C-terminus preserved); if the
+     * The residue pairs a swap decoy exchanges, in the order tried: the 2nd and penultimate
+     * residues, then pairs one step further in. Positions are 0-based, and the first and last
+     * residues never move. Osprey's {@code DecoyGenerator.SwapPositions}.
+     */
+    public static List<int[]> swapPositions(int length) {
+        int last = length - 2;
+        int[][] pairs = {{1, last}, {2, last}, {1, last - 1}, {2, last - 1}};
+        List<int[]> result = new ArrayList<>(pairs.length);
+        for (int[] pair : pairs) {
+            if (pair[0] >= 1 && pair[0] < pair[1] && pair[1] <= length - 2) {
+                result.add(pair);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * {@code seq} with the residues at {@code first} and {@code second} exchanged, or null when
+     * they are the same residue or I and L, where the exchange would leave every ion in place.
+     * Osprey's {@code DecoyGenerator.SwapSequence}.
+     */
+    public static String swapResidues(String seq, int first, int second) {
+        char a = seq.charAt(first);
+        char b = seq.charAt(second);
+        if (ilNormalize(String.valueOf(a)).equals(ilNormalize(String.valueOf(b)))) {
+            return null;
+        }
+        char[] swapped = seq.toCharArray();
+        swapped[first] = b;
+        swapped[second] = a;
+        return new String(swapped);
+    }
+
+    /**
+     * Generate a decoy the way Osprey does by default: the first acceptable exchange of
+     * {@link #swapPositions}, else {@link #generateReverseDecoy}. The decoy has the target's
+     * composition, so its precursor m/z. Returns {@code null} when nothing qualifies (the caller
+     * drops that target-decoy pair, as Osprey does).
+     */
+    public static String generateSwapDecoy(String seq, Set<String> targetSet) {
+        return generateSwapDecoy(seq, targetSet, ilNormalizedSet(targetSet), true);
+    }
+
+    /**
+     * As {@link #generateSwapDecoy(String, Set)}, with {@code gate} false skipping the
+     * similarity gate and I/L-normalised collision rejection, as {@link #generateReverseDecoy}
+     * does.
+     */
+    public static String generateSwapDecoy(String seq, Set<String> targetSet,
+                                           Set<String> targetSetIl, boolean gate) {
+        for (int[] pair : swapPositions(seq.length())) {
+            String swapped = swapResidues(seq, pair[0], pair[1]);
+            if (swapped != null && !swapped.equals(seq)
+                    && !collides(swapped, targetSet, targetSetIl, gate)
+                    && (!gate || DecoySimilarityGate.isCandidateAcceptable(seq, swapped))) {
+                return swapped;
+            }
+        }
+        return generateReverseDecoy(seq, targetSet, targetSetIl, gate);
+    }
+
+    /** True when {@code decoy} is {@code target} with one pair of {@link #swapPositions} exchanged. */
+    public static boolean isSwapOf(String target, String decoy) {
+        for (int[] pair : swapPositions(target.length())) {
+            if (decoy.equals(swapResidues(target, pair[0], pair[1]))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Generate a decoy the way Osprey did before swap decoys: reverse the peptide (C-terminus
+     * preserved); if the
      * reversal equals the original or collides with a real target, cycle the internal residues by
      * 1..min(len, 10) until the result is unique. Returns {@code null} when no unique decoy can be
      * produced (the caller drops that target-decoy pair, as Osprey does).
@@ -542,6 +628,13 @@ public class EntrapmentFastaGear {
             }
         }
         return null;
+    }
+
+    private static String generateDecoy(Config cfg, String seq, Set<String> targetSet,
+                                        Set<String> targetSetIl) {
+        return cfg.swapDecoys
+                ? generateSwapDecoy(seq, targetSet, targetSetIl, cfg.similarityGate)
+                : generateReverseDecoy(seq, targetSet, targetSetIl, cfg.similarityGate);
     }
 
     /**
@@ -646,9 +739,10 @@ public class EntrapmentFastaGear {
 
         // Step 2: build quartets in two passes, matching how Osprey would build decoys over a
         // library that contains both targets and entrapments. Pass 1 adds the deterministic-shuffle
-        // entrapments (p_target). Pass 2 adds the decoys (decoy / p_decoy) the Osprey way: reverse
-        // with the C-terminus preserved, cycling the internal residues by 1..min(len, 10) until the
-        // result is unique against the combined target+entrapment set (entrapments are targets in
+        // entrapments (p_target). Pass 2 adds the decoys (decoy / p_decoy) the Osprey way: exchange
+        // the 2nd and penultimate residues (then pairs further in), else reverse with the C-terminus
+        // preserved, else cycle the internal residues by 1..min(len, 10), until the result is
+        // unique against the combined target+entrapment set (entrapments are targets in
         // Osprey's world, so decoys must dodge them too). Like Osprey, decoys are NOT checked against
         // other decoys. A target whose decoy cannot be made unique yields a null decoy, dropped below.
         Set<String> targetSet = targetToSources.keySet();
@@ -680,11 +774,11 @@ public class EntrapmentFastaGear {
                 : targetSetIl;
         if (cfg.addDecoys) {
             for (Quartet q : quartets) {
-                q.decoy = generateReverseDecoy(
-                        q.target, targetSideSet, targetSideSetIl, cfg.similarityGate);
+                q.decoy = generateDecoy(
+                        cfg, q.target, targetSideSet, targetSideSetIl);
                 if (cfg.addEntrapment && q.pTarget != null) {
-                    q.pDecoy = generateReverseDecoy(
-                            q.pTarget, targetSideSet, targetSideSetIl, cfg.similarityGate);
+                    q.pDecoy = generateDecoy(
+                            cfg, q.pTarget, targetSideSet, targetSideSetIl);
                 }
             }
         }
