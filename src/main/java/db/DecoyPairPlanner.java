@@ -123,8 +123,10 @@ public final class DecoyPairPlanner {
         if (targets == null || decoys == null) {
             return; // one side didn't make it into the predicted library
         }
-        String method = EntrapmentFastaGear.reversePreservingCterm(targetSeq).equals(decoySeq)
-                ? "reverse" : "cycle";
+        // The reversal first: a short reversal can equal a swap, and reversal is the default.
+        String method = EntrapmentFastaGear.reversePreservingCterm(targetSeq).equals(decoySeq) ? "reverse"
+                : EntrapmentFastaGear.isSwapOf(targetSeq, decoySeq) ? "swap"
+                : "cycle";
 
         Map<String, List<Precursor>> tByBucket = bucketByChargeAndMods(targets);
         Map<String, List<Precursor>> dByBucket = bucketByChargeAndMods(decoys);

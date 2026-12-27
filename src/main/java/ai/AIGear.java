@@ -725,6 +725,7 @@ public class AIGear {
         options.addOption("entrapment_db", true, "Foreign-species protein FASTA to draw entrapment peptides from (e.g. an Arabidopsis proteome), instead of shuffling each target. Each target is paired 1:1 with a unique foreign peptide of matched neutral mass. Requires -entrapment.");
         options.addOption("entrapment_ratio", true, "Fraction of targets that carry an entrapment peptide, in [0.1, 1.0]. Default 1.0 (every target). A smaller value makes entrapment a thin overlay that perturbs the target search less; the combined FDP estimate is stable down to 0.1. Below 0.1 is rejected as untested.");
         options.addOption("no_similarity_gate", false, "AUDIT ONLY. Reproduce the pre-gate behaviour: one entrapment shuffle rejected only on an exact collision, and no fragment-overlap check on decoys. Used to prove a rebuilt library differs from an older one only by the gate. The resulting library contains entrapment near-copies of their own targets and should not be searched.");
+        options.addOption("swap_decoys", false, "Make decoys by exchanging each peptide's 2nd and penultimate residues (or the next pair in), keeping its precursor m/z, instead of reversing it. Osprey's --decoy-method swap.");
         options.addOption("ignore_pairing_errors", false, "Write the pairing manifest even when it fails the integrity checks, logging the violations as a warning instead of refusing. The default is to refuse, because such a manifest breaks a paired FDP estimator (FDRBench). Use only after reviewing the reported violations. This does NOT change which sequences are generated - it is not a substitute for -no_similarity_gate, and vice versa.");
         options.addOption("entrapment", false, "Include entrapment (p_target/p_decoy) peptides when building the entrapment FASTA. Default off (target+decoy only).");
         options.addOption("no_decoys", false, "Do not add decoy peptides when building the entrapment FASTA. Default is to add decoys.");
@@ -963,6 +964,9 @@ public class AIGear {
                 System.err.println("WARNING: -no_similarity_gate reproduces the pre-gate behaviour "
                         + "for audit comparison. The resulting library contains entrapment "
                         + "near-copies of their own targets and should not be searched.");
+            }
+            if (cmd.hasOption("swap_decoys")) {
+                efc.swapDecoys = true;
             }
             if (cmd.hasOption("ignore_pairing_errors")) {
                 efc.failOnPairingViolation = false;
