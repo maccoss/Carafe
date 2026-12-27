@@ -33,9 +33,9 @@ import java.util.Set;
  * tryptic peptide it can optionally also emit an entrapment ({@code p_target}) peptide, a
  * {@code decoy}, and a {@code p_decoy}. The entrapment ({@code p_target}) sequence is a
  * deterministic shuffle of the target (C-terminus preserved). The decoys ({@code decoy} /
- * {@code p_decoy}) are generated the same way Osprey's {@code DecoyGenerator} does: exchange the
- * 2nd and penultimate residues (then pairs further in), else reverse the peptide (C-terminus
- * preserved), and cycle the internal residues to avoid colliding with a real
+ * {@code p_decoy}) are generated the same way Osprey's {@code DecoyGenerator} does: reverse the
+ * peptide (C-terminus preserved), or with {@code -swap_decoys} first exchange the 2nd and
+ * penultimate residues (then pairs further in), and cycle the internal residues to avoid colliding with a real
  * target. A quartet is dropped when its entrapment shuffle collides with a real target or when a
  * requested reverse decoy cannot be made unique (FDRBench collision-drop policy).</p>
  *
@@ -146,9 +146,9 @@ public class EntrapmentFastaGear {
          */
         public boolean similarityGate = true;
         /**
-         * Make decoys by exchanging two residues ({@link #generateSwapDecoy}), as Osprey does by
-         * default. False (CLI: {@code -reverse_decoys}) reverses them instead
-         * ({@link #generateReverseDecoy}), reproducing libraries built before the change.
+         * Make decoys by exchanging two residues ({@link #generateSwapDecoy}), Osprey's
+         * {@code --decoy-method swap} (CLI: {@code -swap_decoys}), instead of reversing them
+         * ({@link #generateReverseDecoy}, the default while the swap is tested more widely).
          *
          * <p>A swap keeps the target's composition, so its precursor m/z, and changes the ions
          * from the 2nd residue to the penultimate one. On SEA-AD (82 files, Osprey), Carafe-predicted
@@ -156,7 +156,7 @@ public class EntrapmentFastaGear {
          * 0.85% at q 1%) with 0.4% more detections; generated from copied target spectra, swapped
          * decoys measured 1.36% where reversed ones measured 2.34%.</p>
          */
-        public boolean swapDecoys = true;
+        public boolean swapDecoys = false;
         /**
          * Refuse to write a manifest that fails {@link EntrapmentPairingValidator#validateQuartets}.
          *
@@ -739,9 +739,9 @@ public class EntrapmentFastaGear {
 
         // Step 2: build quartets in two passes, matching how Osprey would build decoys over a
         // library that contains both targets and entrapments. Pass 1 adds the deterministic-shuffle
-        // entrapments (p_target). Pass 2 adds the decoys (decoy / p_decoy) the Osprey way: exchange
-        // the 2nd and penultimate residues (then pairs further in), else reverse with the C-terminus
-        // preserved, else cycle the internal residues by 1..min(len, 10), until the result is
+        // entrapments (p_target). Pass 2 adds the decoys (decoy / p_decoy) the Osprey way: with
+        // -swap_decoys exchange the 2nd and penultimate residues (then pairs further in), else
+        // reverse with the C-terminus preserved, else cycle the internal residues by 1..min(len, 10), until the result is
         // unique against the combined target+entrapment set (entrapments are targets in
         // Osprey's world, so decoys must dodge them too). Like Osprey, decoys are NOT checked against
         // other decoys. A target whose decoy cannot be made unique yields a null decoy, dropped below.

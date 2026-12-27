@@ -201,21 +201,20 @@ public class EntrapmentFastaGearTest {
     }
 
     @Test
-    public void swapDecoysAreTheDefaultAndReverseDecoysRemainAvailable() throws IOException {
+    public void reverseDecoysAreTheDefaultAndSwapDecoysAreAnOption() throws IOException {
         Path in = writeFasta();
-        Path swapFasta = Files.createTempFile("entrap_swap", ".fasta");
-        EntrapmentFastaGear.Config swapCfg = baseConfig(in, swapFasta, null);
-        Assert.assertTrue(swapCfg.swapDecoys, "swap decoys are the default");
-        EntrapmentFastaGear.run(swapCfg);
         Path revFasta = Files.createTempFile("entrap_rev", ".fasta");
         EntrapmentFastaGear.Config revCfg = baseConfig(in, revFasta, null);
-        revCfg.swapDecoys = false;
+        Assert.assertFalse(revCfg.swapDecoys, "reverse decoys are the default");
         EntrapmentFastaGear.run(revCfg);
+        Path swapFasta = Files.createTempFile("entrap_swap", ".fasta");
+        EntrapmentFastaGear.Config swapCfg = baseConfig(in, swapFasta, null);
+        swapCfg.swapDecoys = true;
+        EntrapmentFastaGear.run(swapCfg);
 
-        int swapped = countDecoys(swapFasta, true);
-        Assert.assertTrue(swapped > 0, "some decoys are swaps");
-        Assert.assertEquals(countDecoys(revFasta, true), 0, "-reverse_decoys makes no swaps");
-        Assert.assertTrue(countDecoys(revFasta, false) > 0, "-reverse_decoys reverses");
+        Assert.assertTrue(countDecoys(swapFasta, true) > 0, "-swap_decoys makes swaps");
+        Assert.assertTrue(countDecoys(revFasta, false) > 0, "the default reverses");
+        Assert.assertEquals(countDecoys(revFasta, true), 0, "the default makes no swaps");
     }
 
     /** Decoys that are a swap (or, with {@code swap} false, the reversal) of some target. */

@@ -94,7 +94,7 @@ chromatogram/report exports) and pick whichever rounding matches your target Sky
      (by I&rarr;L-normalized stripped sequence), pairing a target precursor with its decoy at the same
      charge and modification set; only pairs whose target **and** decoy are present are emitted.
      `IsDecoy` comes from the manifest `decoy` column; `Method` is `swap`/`reverse`/`cycle` inferred from
-     `EntrapmentFastaGear.isSwapOf` and `reversePreservingCterm`. Unit-tested in `DecoyPairPlannerTest` and `SkylineIOTest`.
+     `EntrapmentFastaGear.reversePreservingCterm` and `isSwapOf`, in that order. Unit-tested in `DecoyPairPlannerTest` and `SkylineIOTest`.
    - **Entrapment.** Osprey scores an entrapment target (`p_target`) as a target and its entrapment
      decoy (`p_decoy`) as a decoy, and carries the pairing forward — so every target, real or
      entrapment, has a paired decoy. `DecoyPairs` reflects this: it pairs both `target`&harr;`decoy` and
